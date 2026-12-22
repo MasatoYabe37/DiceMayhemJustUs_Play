@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <title>俺たちのすごろく！</title>
+    <!-- L28 設計 4.10: 窓に合わせて 16:9 を保つ（上下か左右に帯）。パスはすべて相対（GitHub Pages のリポジトリ名の下で動くように）。 -->
+    <style>
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #12161F; }
+      #dm-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+      #unity-canvas { display: block; background: #1E2533; outline: none; }
+      #dm-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                    color: #F5F7FA; font-family: "Yu Gothic UI", "Meiryo", sans-serif; pointer-events: none; }
+      #dm-title { font-size: 40px; font-weight: bold; margin-bottom: 24px; text-shadow: 0 2px 0 #12161F; }
+      #dm-bar { width: 360px; max-width: 70vw; height: 14px; background: #151A24; border: 2px solid #3E4A61; border-radius: 8px; overflow: hidden; }
+      #dm-bar-fill { width: 0%; height: 100%; background: #7C5CFF; transition: width 0.15s linear; }
+      #dm-error { display: none; margin-top: 16px; color: #FF4F8B; font-size: 16px; max-width: 80vw; }
+    </style>
+  </head>
+  <body>
+    <div id="dm-stage">
+      <canvas id="unity-canvas" width=1920 height=1080 tabindex="-1"></canvas>
+    </div>
+    <div id="dm-loading">
+      <div id="dm-title">俺たちのすごろく！</div>
+      <div id="dm-bar"><div id="dm-bar-fill"></div></div>
+      <div id="dm-error"></div>
+    </div>
+    <script>
+      // ---- 読み込み時間の印（L28 設計 4.11）。?dmMetrics=<url> のときだけ送る。 ----
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var endpoint = params.get("dmMetrics");
+        var metrics = { marks: {}, run: params.get("dmRun") || "", userAgent: navigator.userAgent,
+                        devicePixelRatio: window.devicePixelRatio, gpu: "", transferBytes: 0, resourceCount: 0 };
+        window.__dmMetrics = metrics;
+
+        function gpuName() {
+          try {
+            var gl = document.createElement("canvas").getContext("webgl");
+            var ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+            return ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : "";
+          } catch (e) { return ""; }
+        }
+
+        function send() {
+          var total = 0, count = 0;
+          performance.getEntriesByType("resource").forEach(function (r) { total += r.transferSize || 0; count++; });
+          metrics.transferBytes = total;
+          metrics.resourceCount = count;
+          if (!endpoint) return;
+          try {
+            fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify(metrics), keepalive: true });
+          } catch (e) { }
+        }
+
+        window.__dmMark = function (label) {
+          if (!/^[A-Za-z0-9_]{1,64}$/.test(label) || metrics.marks[label] !== undefined) return;
+          metrics.marks[label] = Math.round(performance.now());
+          if (label === "unity_ready" && !metrics.gpu) metrics.gpu = gpuName();
+          if (label !== "loader_start" && label !== "download_done") send();
+        };
+      })();
+
+      // ---- 16:9 で窓に合わせる（Q4）。描画の解像度は Unity の matchWebGLToCanvasSize が devicePixelRatio を掛けて決める。 ----
+      var canvas = document.querySelector("#unity-canvas");
+      var aspect = 1920 / 1080;
+      function fit() {
+        var w = window.innerWidth, h = window.innerHeight;
+        if (w / h > aspect) { w = Math.floor(h * aspect); } else { h = Math.floor(w / aspect); }
+        canvas.style.width = w + "px";
+        canvas.style.height = h + "px";
+      }
+      window.addEventListener("resize", fit);
+      fit();
+
+      var loading = document.querySelector("#dm-loading");
+      var fill = document.querySelector("#dm-bar-fill");
+      var script = document.createElement("script");
+      script.src = "Build/WebGL.loader.js";
+      script.onload = function () {
+        window.__dmMark("loader_start");
+        createUnityInstance(canvas, {
+          arguments: [],
+          dataUrl: "Build/WebGL.data.unityweb",
+          frameworkUrl: "Build/WebGL.framework.js.unityweb",
+          codeUrl: "Build/WebGL.wasm.unityweb",
+          streamingAssetsUrl: "StreamingAssets",
+          companyName: "YMStudio",
+          productName: "俺たちのすごろく！",
+          productVersion: "0.1.0",
+        }, function (progress) {
+          fill.style.width = Math.round(progress * 100) + "%";
+          if (progress >= 0.9) window.__dmMark("download_done");
+        }).then(function (unityInstance) {
+          window.__dmMark("unity_ready");
+          loading.style.display = "none";
+          canvas.focus();
+        }).catch(function (message) {
+          var error = document.querySelector("#dm-error");
+          error.textContent = String(message);
+          error.style.display = "block";
+        });
+      };
+      document.body.appendChild(script);
+    </script>
+  </body>
+</html>
