@@ -3,12 +3,19 @@
   <head>
     <meta charset="utf-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <!-- スマホ: 拡大させない・ノッチの裏まで使う（中身は safe-area で避ける）。PC のブラウザでは影響なし。 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
     <title>俺たちのすごろく！</title>
     <!-- L28 設計 4.10: 窓に合わせて 16:9 を保つ（上下か左右に帯）。パスはすべて相対（GitHub Pages のリポジトリ名の下で動くように）。 -->
+    <!-- スマホ: ページのスクロール・引っ張っての再読み込み・長押しのメニューを止める。縦向きでも覆わず、16:9 を幅に合わせて表示する。 -->
     <style>
-      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #12161F; }
-      #dm-stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
-      #unity-canvas { display: block; background: #1E2533; outline: none; }
+      html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #12161F;
+                   touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none;
+                   -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+      #dm-stage { position: absolute; display: flex; align-items: center; justify-content: center;
+                  top: env(safe-area-inset-top, 0px); right: env(safe-area-inset-right, 0px);
+                  bottom: env(safe-area-inset-bottom, 0px); left: env(safe-area-inset-left, 0px); }
+      #unity-canvas { display: block; background: #1E2533; outline: none; touch-action: none; }
       #dm-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
                     color: #F5F7FA; font-family: "Yu Gothic UI", "Meiryo", sans-serif; pointer-events: none; }
       #dm-title { font-size: 40px; font-weight: bold; margin-bottom: 24px; text-shadow: 0 2px 0 #12161F; }
@@ -65,15 +72,43 @@
 
       // ---- 16:9 で窓に合わせる（Q4）。描画の解像度は Unity の matchWebGLToCanvasSize が devicePixelRatio を掛けて決める。 ----
       var canvas = document.querySelector("#unity-canvas");
+      var stage = document.querySelector("#dm-stage");
       var aspect = 1920 / 1080;
       function fit() {
-        var w = window.innerWidth, h = window.innerHeight;
+        // safe-area（ノッチ）を除いた広さに合わせる。PC では safe-area が 0 なので窓の大きさと同じ。
+        var w = stage.clientWidth || window.innerWidth, h = stage.clientHeight || window.innerHeight;
         if (w / h > aspect) { w = Math.floor(h * aspect); } else { h = Math.floor(w / aspect); }
         canvas.style.width = w + "px";
         canvas.style.height = h + "px";
       }
       window.addEventListener("resize", fit);
+      window.addEventListener("orientationchange", function () { setTimeout(fit, 200); });
       fit();
+
+      // ---- Android: 最初のタップ（指を離したとき）で全画面＋横向き固定を試す。失敗しても何もしない（縦なら上の表示のまま）。 ----
+      // iPhone の Safari は全画面と向きの固定に対応していないので何もしない。マウス操作でも何もしない（PC は今までどおり）。
+      (function () {
+        if (!/Android/i.test(navigator.userAgent)) return;
+        var tried = false;
+        function tryLandscape(e) {
+          if (tried || (e.pointerType && e.pointerType !== "touch")) return;
+          tried = true;
+          var el = document.documentElement;
+          var req = el.requestFullscreen || el.webkitRequestFullscreen;
+          var lock = function () {
+            try {
+              if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () { });
+            } catch (err) { }
+            setTimeout(fit, 300);
+          };
+          try {
+            var p = req ? req.call(el, { navigationUI: "hide" }) : null;
+            if (p && p.then) p.then(lock, lock); else lock();
+          } catch (err) { lock(); }
+        }
+        window.addEventListener("pointerup", tryLandscape, true);
+        window.addEventListener("touchend", tryLandscape, true);
+      })();
 
       var loading = document.querySelector("#dm-loading");
       var fill = document.querySelector("#dm-bar-fill");
